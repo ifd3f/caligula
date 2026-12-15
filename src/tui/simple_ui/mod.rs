@@ -182,7 +182,9 @@ pub fn run<'a>(params: Params<'a>) {
                 match result {
                     Err(error) => {
                         println!("Error occurred while writing: {error}");
-                        println!("{}", params.log_paths.get_bug_report_msg());
+                        if !error.is_device_disconnected() {
+                            println!("{}", params.log_paths.get_bug_report_msg());
+                        }
                     }
                     Ok(()) => {
                         println!("Done!")

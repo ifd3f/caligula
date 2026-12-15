@@ -82,6 +82,12 @@ pub enum WriteVerifyWorkflowError {
     Panicked,
 }
 
+impl WriteVerifyWorkflowError {
+    pub fn is_device_disconnected(&self) -> bool {
+        matches!(self, Self::Worker(err) if err.is_device_disconnected())
+    }
+}
+
 impl<Trans> From<LayerError<WVError, Trans>> for WriteVerifyWorkflowError
 where
     Trans: Error + Send + Sync + 'static,
@@ -327,8 +333,21 @@ mod tests {
         time::{Duration, Instant},
     };
 
-    use super::WVState;
+    use super::{WVState, WriteVerifyWorkflowError};
     use crate::{herder_api::write_verify::*, util::byteseries::ByteSeries};
+
+    #[test]
+    fn device_disconnect_errors_are_flagged_as_user_device_errors() {
+        let disconnected = WriteVerifyWorkflowError::Worker(WVError::OutputFile(
+            std::io::Error::from_raw_os_error(libc::ENODEV).into(),
+        ));
+        assert!(disconnected.is_device_disconnected());
+
+        let other = WriteVerifyWorkflowError::Worker(WVError::OutputFile(
+            std::io::Error::other("unexpected").into(),
+        ));
+        assert!(!other.is_device_disconnected());
+    }
 
     #[test]
     fn accept_total_bytes_messages() {
