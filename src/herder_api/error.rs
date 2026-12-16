@@ -147,6 +147,10 @@ impl TryFrom<std::io::Error> for DiskError {
         if matches!(value.raw_os_error(), Some(libc::ENODEV | libc::ENXIO)) {
             return Ok(Self::Disconnected);
         }
+        #[cfg(target_os = "linux")]
+        if value.raw_os_error() == Some(libc::ENOMEDIUM) {
+            return Ok(Self::Disconnected);
+        }
         match value.kind() {
             io::ErrorKind::PermissionDenied => Ok(Self::PermissionDenied),
             io::ErrorKind::NotFound => Ok(Self::NotFound),
@@ -169,6 +173,11 @@ mod tests {
                 err.to_string(),
                 "Output device disconnected! Was it unplugged or re-enumerated?"
             );
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let err: IoError<DiskError> = std::io::Error::from_raw_os_error(libc::ENOMEDIUM).into();
+            assert_eq!(err.kind(), Some(&DiskError::Disconnected));
         }
     }
 
