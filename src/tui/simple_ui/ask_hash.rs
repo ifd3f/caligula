@@ -93,7 +93,7 @@ pub fn ask_hash(
                 }
                 _ => ask_hash_loop(cf)?,
             }
-        },
+        }
         (HashArg::Hash { alg, expected_hash }, _) => Some(BeginHashParams {
             expected_hash: expected_hash.clone(),
             alg: *alg,
