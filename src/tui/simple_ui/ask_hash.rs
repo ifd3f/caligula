@@ -30,8 +30,12 @@ pub fn ask_hash(
 ) -> anyhow::Result<Option<FileHashInfo>> {
     let hash_params = match (&args.hash, &args.hash_file) {
         (_, Some(hash_file)) => {
-            let Some((algs, _, expected_hash)) = find_hash_in_user_file(&args.image, hash_file)
-            else {
+            let compressed_lookup = find_hash_in_user_file(&args.image, hash_file);
+            let raw_lookup = cf
+                .uncompressed_path(&args.image)
+                .and_then(|path| find_hash_in_user_file(&path, hash_file));
+            let detected = compressed_lookup.clone().or_else(|| raw_lookup.clone());
+            let Some(_) = detected else {
                 eprintln!(
                     "Could not parse {} as a valid hash file!",
                     hash_file.to_string_lossy()
@@ -43,29 +47,52 @@ pub fn ask_hash(
                 "Using user-provided hash file: {}",
                 hash_file.to_string_lossy()
             );
+            let hasher_compression = ask_hasher_compression(cf, args.hash_of)?;
+            let wants_raw = !cf.is_identity() && hasher_compression == cf;
+            let (algs, _, expected_hash) = if wants_raw {
+                raw_lookup.or(compressed_lookup)
+            } else {
+                compressed_lookup.or(raw_lookup)
+            }
+            .expect("one of the lookups succeeded earlier");
             Some(BeginHashParams {
                 expected_hash,
                 alg: ask_alg(&algs)?,
-                hasher_compression: ask_hasher_compression(cf, args.hash_of)?,
+                hasher_compression,
             })
         }
         (HashArg::Skip, _) => None,
-        (HashArg::Ask, _) => match find_hash_in_standard_files(&args.image) {
-            Some((algs, expected_hashfile, expected_hash))
-                if Confirm::new(&format!(
-                    "Detected hash file {expected_hashfile} in the directory. Do you want to use \
-                     it?"
-                ))
-                .with_default(true)
-                .prompt()? =>
-            {
-                Some(BeginHashParams {
-                    expected_hash,
-                    alg: ask_alg(&algs)?,
-                    hasher_compression: ask_hasher_compression(cf, args.hash_of)?,
-                })
+        (HashArg::Ask, _) => {
+            let compressed_lookup = find_hash_in_standard_files(&args.image);
+            let raw_lookup = cf
+                .uncompressed_path(&args.image)
+                .and_then(|path| find_hash_in_standard_files(&path));
+            let detected = compressed_lookup.clone().or_else(|| raw_lookup.clone());
+            match detected {
+                Some((_, expected_hashfile, _))
+                    if Confirm::new(&format!(
+                        "Detected hash file {expected_hashfile} in the directory. Do you want to use \
+                         it?"
+                    ))
+                    .with_default(true)
+                    .prompt()? =>
+                {
+                    let hasher_compression = ask_hasher_compression(cf, args.hash_of)?;
+                    let wants_raw = !cf.is_identity() && hasher_compression == cf;
+                    let (algs, _, expected_hash) = if wants_raw {
+                        raw_lookup.or(compressed_lookup)
+                    } else {
+                        compressed_lookup.or(raw_lookup)
+                    }
+                    .expect("one of the lookups succeeded earlier");
+                    Some(BeginHashParams {
+                        expected_hash,
+                        alg: ask_alg(&algs)?,
+                        hasher_compression,
+                    })
+                }
+                _ => ask_hash_loop(cf)?,
             }
-            _ => ask_hash_loop(cf)?,
         },
         (HashArg::Hash { alg, expected_hash }, _) => Some(BeginHashParams {
             expected_hash: expected_hash.clone(),

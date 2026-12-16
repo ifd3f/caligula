@@ -3,7 +3,7 @@ mod zstd_streaming_decoder;
 use std::{
     fmt::Display,
     io::{BufRead, Read},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 use clap::ValueEnum;
@@ -198,5 +198,47 @@ impl CompressionFormat {
         path.as_ref()
             .extension()
             .map(|ext| CompressionFormat::detect_from_extension(&ext.to_string_lossy()))
+    }
+
+    /// Path of the decompressed file when `path` has a matching compression
+    /// extension. Used to look up the hash of the uncompressed image in a
+    /// hash file that also lists the compressed archive.
+    pub fn uncompressed_path(self, path: impl AsRef<Path>) -> Option<PathBuf> {
+        let path = path.as_ref();
+        if self.is_identity() || Self::detect_from_path(path) != Some(self) {
+            return None;
+        }
+        let mut uncompressed = path.to_path_buf();
+        uncompressed.set_extension("");
+        Some(uncompressed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::CompressionFormat;
+
+    #[test]
+    fn uncompressed_path_strips_matching_compression_extension() {
+        assert_eq!(
+            CompressionFormat::Xz.uncompressed_path("/tmp/test.img.xz"),
+            Some("/tmp/test.img".into())
+        );
+        assert_eq!(
+            CompressionFormat::Gz.uncompressed_path("/tmp/test.img.gz"),
+            Some("/tmp/test.img".into())
+        );
+        assert_eq!(
+            CompressionFormat::Xz.uncompressed_path("/tmp/test.img"),
+            None
+        );
+        assert_eq!(
+            CompressionFormat::Gz.uncompressed_path("/tmp/test.img.xz"),
+            None
+        );
+        assert_eq!(
+            CompressionFormat::Identity.uncompressed_path("/tmp/test.img.xz"),
+            None
+        );
     }
 }
