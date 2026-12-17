@@ -65,3 +65,9 @@ pub enum WVError {
     #[error("Error handling output: {0}")]
     OutputFile(#[from] IoError<DiskError>),
 }
+
+impl WVError {
+    pub fn is_device_disconnected(&self) -> bool {
+        matches!(self, Self::OutputFile(err) if err.kind() == Some(&DiskError::Disconnected))
+    }
+}
