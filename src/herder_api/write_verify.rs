@@ -67,7 +67,7 @@ pub enum WVError {
 }
 
 impl WVError {
-    pub fn is_device_disconnected(&self) -> bool {
-        matches!(self, Self::OutputFile(err) if err.kind() == Some(&DiskError::Disconnected))
+    pub fn requires_bug_report(&self) -> bool {
+        !matches!(self, Self::OutputFile(err) if err.kind() == Some(&DiskError::Disconnected))
     }
 }

@@ -104,7 +104,7 @@ pub fn draw(
         f.render_stateful_widget(speed_chart, layout.graph, &mut state.graph_state);
 
         if let Some(error) = error {
-            let message = if error.is_device_disconnected() {
+            let message = if !error.requires_bug_report() {
                 format!("{error}")
             } else {
                 format!("{error}\n{}", log_paths.get_bug_report_msg())
