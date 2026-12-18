@@ -17,6 +17,7 @@ pub fn enumerate_devices() -> impl Iterator<Item = WriteTarget> {
     paths
         .filter_map(|r| r.ok())
         .filter_map(|d| WriteTarget::try_from(d.path().as_ref()).ok())
+        .filter(WriteTarget::is_viable_target)
 }
 
 #[cfg(target_os = "macos")]
@@ -90,6 +91,7 @@ pub fn enumerate_devices() -> impl Iterator<Item = WriteTarget> {
         free(list.disks as *mut c_void);
     }
 
+    out.retain(WriteTarget::is_viable_target);
     out.sort();
 
     out.into_iter()
@@ -108,6 +110,12 @@ pub struct WriteTarget {
 }
 
 impl WriteTarget {
+    /// Ejected drives can still be present in sysfs/diskutil with a known size
+    /// of zero. They cannot be written to, so don't offer them as targets.
+    fn is_viable_target(&self) -> bool {
+        !self.size.is_zero()
+    }
+
     #[cfg(target_os = "macos")]
     fn from_dev_name(name: &OsStr) -> Result<Self, DeviceParseError> {
         use std::os::unix::prelude::OsStrExt;
@@ -275,6 +283,12 @@ impl Display for TargetSize {
     }
 }
 
+impl TargetSize {
+    fn is_zero(&self) -> bool {
+        matches!(self.0, Some(size) if size.as_u64() == 0)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Removable {
     Yes,
@@ -336,5 +350,29 @@ impl Display for BlockSize {
             Some(bs) => write!(f, "{}", bs),
             None => write!(f, "[unknown block size]"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn target_with_size(size: Option<ByteSize>) -> WriteTarget {
+        WriteTarget {
+            name: "test".into(),
+            devnode: PathBuf::from("/dev/test"),
+            size: TargetSize(size),
+            model: Model(None),
+            removable: Removable::Unknown,
+            target_type: Type::Disk,
+            block_size: BlockSize(None),
+        }
+    }
+
+    #[test]
+    fn zero_size_targets_are_not_viable() {
+        assert!(!target_with_size(Some(ByteSize::b(0))).is_viable_target());
+        assert!(target_with_size(Some(ByteSize::b(512))).is_viable_target());
+        assert!(target_with_size(None).is_viable_target());
     }
 }

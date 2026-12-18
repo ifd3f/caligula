@@ -135,6 +135,8 @@ pub enum DiskError {
     ReadOnly,
     #[error("File was not found! Was it ejected?")]
     NotFound,
+    #[error("Output device disconnected! Was it unplugged or re-enumerated?")]
+    Disconnected,
 }
 
 impl TryFrom<std::io::Error> for DiskError {
@@ -142,11 +144,47 @@ impl TryFrom<std::io::Error> for DiskError {
 
     fn try_from(value: std::io::Error) -> Result<Self, Self::Error> {
         debug!("Attempting to convert std::io::Error into a known value: {value:?}");
+        if matches!(value.raw_os_error(), Some(libc::ENODEV | libc::ENXIO)) {
+            return Ok(Self::Disconnected);
+        }
+        #[cfg(target_os = "linux")]
+        if value.raw_os_error() == Some(libc::ENOMEDIUM) {
+            return Ok(Self::Disconnected);
+        }
         match value.kind() {
             io::ErrorKind::PermissionDenied => Ok(Self::PermissionDenied),
             io::ErrorKind::NotFound => Ok(Self::NotFound),
             io::ErrorKind::ReadOnlyFilesystem => Ok(Self::ReadOnly),
             _ => Err(value),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn device_disconnect_errors_are_recognized() {
+        for code in [libc::ENODEV, libc::ENXIO] {
+            let err: IoError<DiskError> = std::io::Error::from_raw_os_error(code).into();
+            assert_eq!(err.kind(), Some(&DiskError::Disconnected));
+            assert_eq!(
+                err.to_string(),
+                "Output device disconnected! Was it unplugged or re-enumerated?"
+            );
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let err: IoError<DiskError> = std::io::Error::from_raw_os_error(libc::ENOMEDIUM).into();
+            assert_eq!(err.kind(), Some(&DiskError::Disconnected));
+        }
+    }
+
+    #[test]
+    fn other_io_errors_remain_unknown() {
+        let err: IoError<DiskError> = std::io::Error::other("custom error").into();
+        assert_eq!(err.kind(), None);
+        assert!(err.to_string().starts_with("Unknown I/O error: "));
     }
 }
